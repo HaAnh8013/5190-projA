@@ -1,6 +1,4 @@
 """
-analyze_data.py  --  look closely at one failing capture spot
-
 Run AFTER analyze_errors.py (it reads errors.csv):
 
   python analyze_data.py --errors /content/errors_val/errors.csv \

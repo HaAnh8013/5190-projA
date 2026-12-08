@@ -1,6 +1,4 @@
 """
-model.py  --  Img2GPS (Project A)
-
 Hybrid classification + regression geolocator:
 
   ResNet-50 backbone
@@ -10,10 +8,12 @@ Hybrid classification + regression geolocator:
   prediction (meters) = sum_k softmax(logits)_k * (center_k + offset_k)
   -> converted back to raw [lat, lon] degrees in predict().
 
-Everything the evaluator needs is hard-coded here: image normalization stats,
-the local meter projection (LAT0/LON0) and the grid. Train with train.py,
-which uses the SAME constants, so update them here before training if
-train.py tells you to.
+Hardcoded:
+- image normalization stats,
+- the local meter projection (LAT0/LON0)
+- the grid. 
+
+Train with train.py.
 """
 from __future__ import annotations
 
