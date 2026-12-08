@@ -13,8 +13,8 @@ Run AFTER analyze_errors.py (it reads errors.csv):
 Prints the spot's true vs predicted positions, the GPS labels of neighboring shots, and
 the distance from the spot to the nearest photo the model actually TRAINED on. Saves:
   spot_photos.jpg   the spot's photos with their errors
-  spot_map.png      training photos (grey), held-out photos (light blue), the spot (blue),
-                    its predictions (orange)
+  spot_map.png       training photos only (grey), the spot (blue), its predictions (orange)
+  train_only_map.png training photos only (grey): what the model actually learned from
 """
 from __future__ import annotations
 
@@ -99,8 +99,7 @@ def main():
 
     # map
     plt.figure(figsize=(6, 8))
-    plt.scatter(train.Longitude, train.Latitude, s=2, c="lightgray", label="training photos")
-    plt.scatter(err.Longitude, err.Latitude, s=3, c="lightblue", label="other held-out photos")
+    plt.scatter(train.Longitude, train.Latitude, s=2, c="lightgray", label="training photos only")
     plt.scatter(spot.Longitude, spot.Latitude, s=40, c="tab:blue", label="spot (true)")
     plt.scatter(spot.pred_lon, spot.pred_lat, s=40, c="tab:orange", label="spot (predicted)")
     for _, r in spot.iterrows():
@@ -109,8 +108,15 @@ def main():
     plt.legend(loc="lower right", fontsize=8); plt.tight_layout()
     plt.savefig(os.path.join(a.out, "spot_map.png"), dpi=110); plt.close()
 
+    # training photos only (what the model learned from; held-out photos are NOT shown)
+    plt.figure(figsize=(6, 8))
+    plt.scatter(train.Longitude, train.Latitude, s=2, c="lightgray")
+    plt.gca().set_aspect(1 / np.cos(np.radians(M.LAT0)))
+    plt.title(f"training photos only ({len(train)})"); plt.tight_layout()
+    plt.savefig(os.path.join(a.out, "train_only_map.png"), dpi=110); plt.close()
+
     print(f"\nGoogle Maps: https://www.google.com/maps?q={spot.Latitude.mean():.6f},{spot.Longitude.mean():.6f}")
-    print(f"saved {a.out}/spot_photos.jpg and {a.out}/spot_map.png")
+    print(f"saved {a.out}/spot_photos.jpg, spot_map.png, train_only_map.png")
 
 
 if __name__ == "__main__":

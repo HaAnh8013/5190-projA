@@ -76,7 +76,7 @@ Optional: `weather_augment.py` makes realistic weather edits with InstructPix2Pi
 | `model.py` | Colab + grader | Model definition and hard-coded constants (`BACKBONE`, `LAT0`, `LON0`, grid, normalization) |
 | `train.py` | Colab (GPU) | Training; saves `model*.pt` and `*_valsplit.csv` (held-out photos) |
 | `analyze_errors.py` | Colab | Per-photo errors, per-zip errors, worst-photos grid, error map |
-| `analyze_data.py` | Colab | Close look at one failing spot: true vs predicted positions, neighbors' GPS labels, distance to the nearest training photo, error vs coverage for all held-out photos |
+| `analyze_data.py` | Colab | Close look at one failing spot: true vs predicted positions, neighbors' GPS labels, distance to the nearest training photo, error vs coverage for all held-out photos; maps show **training photos only** (grey) |
 | `weather_augment.py` | Colab (optional) | Realistic weather variants (diffusion), labeled `synthetic=1` |
 | `eval_project_a.py` | laptop / Colab | Course evaluator, used for local checks |
 | `cis_5190_colab_training.ipynb` | Colab | End-to-end training notebook |
