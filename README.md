@@ -15,7 +15,8 @@ A model that takes a phone photo taken on Penn's campus and predicts its GPS pos
 | **Input size** | Images must be resized to **224 × 224** |
 | **Metric** | **Mean Haversine distance in meters**, lower is better (R = 6,371,000 m) |
 | **Test set** | Hidden; designed to test robustness to distribution shift (lighting, weather, phones, people). Its CSV has `Latitude`/`Longitude` set to 0, so code must not rely on them. |
-| **Baseline** | ResNet-18, direct lat/lon regression, MSE, 2 epochs (only slightly better than predicting the mean) |
+| **Baseline** | ResNet-18, direct lat/lon regression, MSE, 2 epochs (126.4 m on the leaderboard) |
+| **Grader limits** | Inference runs on CPU. There appears to be a ~7 s inference limit; our ResNet-50 takes ~4.0–4.6 s total (≈ 33–38 ms/image) on the ~120-image leaderboard set. |
 
 ### Required interface (what the grader calls)
 
@@ -43,25 +44,27 @@ def prepare_data(csv_path: str) -> (X, y)
 
 ```
 photo 224×224 → ResNet-50 (ImageNet-pretrained, fine-tuned) → 2048 features
-   ├── classifier: probabilities over 494 grid cells (20 m × 20 m covering the campus box)
+   ├── classifier: probabilities over 520 grid cells (20 × 26 cells of 20 m × 20 m, covering
+   │               [-200, 200] × [-260, 260] m around the origin, a margin around the campus box)
    └── regressor:  (east, north) offset inside each cell, up to ±20 m
 prediction (meters) = Σ_k p_k · (center_k + offset_k)  →  converted to [lat, lon]
 ```
 
 - **Classification** handles look-alike spots well. Plain regression tends to predict a point halfway between two candidate places.
 - **Offsets** give precision finer than the 20 m cells.
-- **Training loss** = soft-label cross-entropy (Gaussian over nearby cells) + **distance in meters** (matches the metric).
-- Coordinates are converted to a local east/north grid in meters around `LAT0, LON0` (1° of longitude ≠ 1° of latitude in meters).
+- **Training loss** = soft-label cross-entropy (Gaussian over nearby cells, σ = 20 m) + **distance in meters** (matches the metric).
+- Coordinates are converted to a local east/north grid in meters around `LAT0, LON0` = (39.9518, −75.1915) (1° of longitude ≠ 1° of latitude in meters).
 
 ### Augmentation: realistic changes only
 Small tilt/perspective, reframing crops, brightness/contrast/gamma, white balance (color temperature), slight hue/saturation, motion/focus blur, sensor noise, downscaling, JPEG compression.
 **Not used:** horizontal flips (they mirror the scene, so the GPS label becomes wrong), fake rain/snow/fog, cut-out boxes.
-Optional: `weather_augment.py` makes realistic weather edits with InstructPix2Pix.
+Optional: `weather_augment.py` makes realistic weather edits with InstructPix2Pix (not used in any submitted model).
 
-### Validation
-- **Default:** holds out ~15% of *capture spots*, so the 8 views of one spot never end up in both train and validation.
-- **Harder test:** `--val_pattern images_rachel` holds out one photographer's photos completely, which is closer to the hidden test.
-- **Final model:** `--val_frac 0` trains on all photos.
+### Validation and which checkpoint to submit
+- **Default:** holds out ~15% of *capture spots* (8 m grid groups), so the views of one spot never end up in both train and validation. `train.py` saves the **best-validation epoch**.
+- **Harder test:** `--val_pattern images_rachel` holds out one zip/photographer completely, which is closer to the hidden test.
+- **All photos:** `--val_frac 0` has no validation, so it saves the **last** epoch. Our 25-epoch all-photos run scored worse on the leaderboard (40.6 m) than validation-selected checkpoints (35.2 m).
+  **Submit the validation run's checkpoint (`model_val.pt`)**, or retrain on all photos only with `--epochs` set to the best validation epoch.
 
 ---
 
@@ -72,7 +75,8 @@ Optional: `weather_augment.py` makes realistic weather edits with InstructPix2Pi
 | `preprocess.py` | laptop + grader | `prepare_data()` for the grader; `build` command turns photo zips into JPGs + `metadata.csv` |
 | `model.py` | Colab + grader | Model definition and hard-coded constants (`BACKBONE`, `LAT0`, `LON0`, grid, normalization) |
 | `train.py` | Colab (GPU) | Training; saves `model*.pt` and `*_valsplit.csv` (held-out photos) |
-| `analyze_errors.py` | Colab | Per-photo errors, worst photos grid, error map |
+| `analyze_errors.py` | Colab | Per-photo errors, per-zip errors, worst-photos grid, error map |
+| `gps_noise_check.py` | laptop | Measures GPS label noise from the original zips (spread within each capture spot, phone-reported accuracy) |
 | `weather_augment.py` | Colab (optional) | Realistic weather variants (diffusion), labeled `synthetic=1` |
 | `eval_project_a.py` | laptop / Colab | Course evaluator, used for local checks |
 | `colab_train.ipynb` | Colab | End-to-end training notebook |
@@ -94,7 +98,7 @@ python preprocess.py build --src images/*.zip --dst dataset/train
 - **Duplicates** across zips are skipped (identical file bytes, or same original filename + capture time).
 - **Re-runs** skip photos already converted; `metadata.csv` always lists every photo.
 - Options: `--workers 2` if the process gets killed (RAM), `--max-side 0` to keep full resolution.
-- Check: the number of photos skipped for "no GPS", and that coordinates are ≈ 39.95, −75.19.
+- Check: the printed counts (photos written, duplicates skipped, "no GPS" skipped), and that coordinates are ≈ 39.95, −75.19.
 
 ### 4.2 Upload the data (pick one)
 
@@ -121,10 +125,10 @@ Open `colab_train.ipynb` → Runtime → Change runtime type → **T4 GPU** → 
 | Step | Output |
 |---|---|
 | 1. Settings + fresh copy | finds the code and `metadata.csv` automatically |
-| 2. Train with validation | `/content/model_val.pt`, `/content/model_val_valsplit.csv`; prints **VAL mean** each epoch |
+| 2. Train with validation | `/content/model_val.pt` (best epoch), `/content/model_val_valsplit.csv`; prints **VAL mean** each epoch ← **submit this** |
 | 3. (optional) Photographer holdout | `/content/model_holdout.pt` |
-| 4. Train on all photos | `/content/model_no_val.pt` ← **submit this** |
-| 5. Save to Drive | `runs/<date-time>/` with both models, val lists, `model.py`, `preprocess.py`, `model.pt` |
+| 4. (optional) Train on all photos | `/content/model_no_val.pt`; only useful with `EPOCHS_FINAL` = best epoch from step 2 |
+| 5. Save to Drive | `runs/<date-time>/` with the models, val lists, `model.py`, `preprocess.py` |
 | 6. Course evaluator | honest score on held-out photos |
 | 7. Worst-case analysis | `errors.csv`, `worst_photos.jpg`, `error_map.png` |
 
@@ -132,23 +136,26 @@ Manual commands (inside the code folder):
 ```bash
 python train.py --train_csv <CSV> --epochs 25 --bs 64 --out /content/model_val.pt                 # with validation
 python train.py --train_csv <CSV> --val_pattern images_rachel --epochs 25 --out /content/model_holdout.pt
-python train.py --train_csv <CSV> --epochs 25 --bs 64 --val_frac 0 --out /content/model_no_val.pt  # final
+python train.py --train_csv <CSV> --epochs <BEST_EPOCH> --bs 64 --val_frac 0 --out /content/model_no_val.pt
 python analyze_errors.py --weights /content/model_val.pt --csv /content/model_val_valsplit.csv --out /content/errors_val
 ```
 Useful flags: `--epochs`, `--lam` (distance-loss weight, default 1), `--sigma` (soft-label width, default 20 m), `--seed`, `--val_csv` (separate validation set).
 
-Set `EPOCHS_FINAL` to roughly the epoch with the best VAL mean from step 2.
+Note: the evaluator's `avg_infer_ms` in Colab (~170 ms/image on Colab's CPU) is much slower than the grader (~36 ms/image); use the leaderboard's timing for the time limit.
 
 ### 4.4 Laptop: check and submit
 
 ```bash
 mkdir -p submission
-cp runs/<date-time>/{model.py,preprocess.py,model.pt} submission/    # all from the SAME run
+cp runs/<date-time>/{model.py,preprocess.py} submission/          # from the SAME run as the weights
+cp runs/<date-time>/model_val.pt submission/model.pt
+# optional: halve the upload size (16-bit weights; scores identical to ~1 cm)
+python -c "import torch; sd=torch.load('submission/model.pt',map_location='cpu'); torch.save({k:(v.half() if v.is_floating_point() else v) for k,v in sd.items()}, 'submission/model.pt')"
 cd submission
 python ../eval_project_a.py --model model.py --preprocess preprocess.py --weights model.pt \
        --csv ../dataset/train/metadata.csv
 ```
-Then upload `model.py`, `preprocess.py`, and `model.pt` to the leaderboard.
+Then upload `model.py`, `preprocess.py`, and `model.pt` to the leaderboard. After upload the status shows **PENDING** while the job waits in the queue; don't resubmit.
 
 ---
 
@@ -156,6 +163,7 @@ Then upload `model.py`, `preprocess.py`, and `model.pt` to the leaderboard.
 
 - **`model.pt` only works with the `model.py` it was trained with.** If `BACKBONE`, `LAT0`/`LON0`, or the grid change, the grader loads only the matching keys, does so silently, and predictions become garbage.
 - If `train.py` warns that the data center is far from `LAT0`/`LON0`, update them in `model.py` **before** training, then submit that `model.py`.
+- Keep track of which file was submitted: save each submitted `model.pt` under a name with the date/time and the run it came from.
 - Train from local disk (`/content/...`), never directly from the mounted Drive.
 - Everything in `/content` is deleted when the Colab session ends, so copy results to Drive (step 5).
 
@@ -163,12 +171,20 @@ Then upload `model.py`, `preprocess.py`, and `model.pt` to the leaderboard.
 
 ## 6. Results log
 
-| Date | Model | Data | Own VAL mean | Leaderboard (`img_val`) |
+| Date (ET) | Model / checkpoint | Data | Own VAL (251 held-out spots photos) | Leaderboard (`img_val`, ~120 photos) |
 |---|---|---|---|---|
-| 2026-12-07 | ResNet-50 + grid/offset, 5 epochs (training stopped early) | 2,251 photos | 26.9 m | 35.16 m |
-| | | | | |
+| Nov 1 | Course baseline (ResNet-18, MSE) | | | 126.38 m |
+| Dec 6 | Frozen CLIP + GeoCLIP-style head | earlier 1,969-photo set | different split (see report) | 135.00 m |
+| Dec 7, 12:16 pm | ResNet-50 hybrid, validation-selected checkpoint (**exact run to confirm**) | 2,251 photos | TBC | **35.16 m** (best) |
+| Dec 7, 6:52 / 8:27 / 8:36 pm | ResNet-50 hybrid, most likely all photos, last of 25 epochs (`--val_frac 0`); 8:36 pm = 16-bit copy | 2,251 photos | – | 40.63 / 40.63 / 40.64 m |
+| Dec 8 | ResNet-50 hybrid, 25 epochs, **best epoch 17** (`model_val.pt`) | 2,000 train / 251 val | **15.7 m** (median 11.7, p90 32.4, max 143.8) | not yet submitted |
 
-Reference: always predicting the mean location gives ≈ 82 m on our validation split.
+Reference: always predicting the training mean gives 82.0 m on our validation split.
+
+### Error analysis of `model_val.pt` (Dec 8, `analyze_errors.py`)
+- Mean 15.7 m, median 11.7 m, p90 32.4 m, max 143.8 m. Without the worst 10% of photos: 11.8 m; the worst 10% cause 33% of the total error.
+- By source zip: `images` 11.9 m (107 photos), `images_rachel` 16.9 m (123), `images_hanna` 28.8 m (21).
+- The worst photos come in runs of consecutive shots from the same capture spot (e.g. `images_hanna/12_4/IMG_7820–7823`: 63–144 m; `images_rachel` `IMG_2811/2812`, `2915/2916`, `2982/2983`), so failures are tied to particular spots (look-alike places, sparse coverage, or a bad GPS label for the whole burst) rather than random photos.
 
 ---
 
@@ -185,4 +201,6 @@ Reference: always predicting the mean location gives ≈ 82 m on our validation 
 | `No module named torch` on laptop | `conda activate coding` |
 | Hugging Face 401 | Invalid or old token → `hf auth logout && hf auth login`; check `echo $HF_TOKEN` isn't overriding it |
 | Hugging Face 403 | Token lacks write access to the org, or your org role is read-only |
+| Leaderboard upload slow | Upload the 16-bit `model.pt` (~51 MB, see 4.4) |
+| Leaderboard stuck at "PENDING" | Queued behind other teams; wait, don't resubmit |
 | Many photos with "no GPS" | Location was stripped on export → export originals with location data |
