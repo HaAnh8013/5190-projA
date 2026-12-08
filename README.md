@@ -76,10 +76,10 @@ Optional: `weather_augment.py` makes realistic weather edits with InstructPix2Pi
 | `model.py` | Colab + grader | Model definition and hard-coded constants (`BACKBONE`, `LAT0`, `LON0`, grid, normalization) |
 | `train.py` | Colab (GPU) | Training; saves `model*.pt` and `*_valsplit.csv` (held-out photos) |
 | `analyze_errors.py` | Colab | Per-photo errors, per-zip errors, worst-photos grid, error map |
-| `gps_noise_check.py` | laptop | Measures GPS label noise from the original zips (spread within each capture spot, phone-reported accuracy) |
+| `analyze_data.py` | Colab | Close look at one failing spot: true vs predicted positions, neighbors' GPS labels, distance to the nearest training photo, error vs coverage for all held-out photos |
 | `weather_augment.py` | Colab (optional) | Realistic weather variants (diffusion), labeled `synthetic=1` |
 | `eval_project_a.py` | laptop / Colab | Course evaluator, used for local checks |
-| `colab_train.ipynb` | Colab | End-to-end training notebook |
+| `cis_5190_colab_training.ipynb` | Colab | End-to-end training notebook |
 
 ---
 
@@ -120,7 +120,8 @@ Watch for Drive creating `dataset (1).zip` instead of replacing the old file.
 
 ### 4.3 Colab: train (T4 GPU)
 
-Open `colab_train.ipynb` → Runtime → Change runtime type → **T4 GPU** → run top to bottom:
+Open `cis_5190_colab_training.ipynb` → Runtime → Change runtime type → **T4 GPU**.
+First, in the settings cell, set `DRIVE_DIR` (the Drive folder with `dataset.zip` and `img2gps_code.zip`) and un-comment `drive.mount(...)` in the first cell; set `HOLDOUT` (e.g. `images_rachel`) only if you run step 3. Then run top to bottom:
 
 | Step | Output |
 |---|---|
@@ -138,6 +139,7 @@ python train.py --train_csv <CSV> --epochs 25 --bs 64 --out /content/model_val.p
 python train.py --train_csv <CSV> --val_pattern images_rachel --epochs 25 --out /content/model_holdout.pt
 python train.py --train_csv <CSV> --epochs <BEST_EPOCH> --bs 64 --val_frac 0 --out /content/model_no_val.pt
 python analyze_errors.py --weights /content/model_val.pt --csv /content/model_val_valsplit.csv --out /content/errors_val
+python analyze_data.py --errors /content/errors_val/errors.csv --train_csv <CSV> --spot "12_4__IMG_782" --out /content/spot_check
 ```
 Useful flags: `--epochs`, `--lam` (distance-loss weight, default 1), `--sigma` (soft-label width, default 20 m), `--seed`, `--val_csv` (separate validation set).
 
@@ -178,13 +180,15 @@ Then upload `model.py`, `preprocess.py`, and `model.pt` to the leaderboard. Afte
 | Dec 7, 12:16 pm | ResNet-50 hybrid, validation-selected checkpoint (**exact run to confirm**) | 2,251 photos | TBC | **35.16 m** (best) |
 | Dec 7, 6:52 / 8:27 / 8:36 pm | ResNet-50 hybrid, most likely all photos, last of 25 epochs (`--val_frac 0`); 8:36 pm = 16-bit copy | 2,251 photos | – | 40.63 / 40.63 / 40.64 m |
 | Dec 8 | ResNet-50 hybrid, 25 epochs, **best epoch 17** (`model_val.pt`) | 2,000 train / 251 val | **15.7 m** (median 11.7, p90 32.4, max 143.8) | not yet submitted |
+| Dec 8 | ResNet-50 hybrid, all photos, last of 25 epochs (`model_no_val.pt`) | 2,251 photos | – (3.4 m on its own training photos; not a validation score) | not yet submitted |
 
 Reference: always predicting the training mean gives 82.0 m on our validation split.
 
-### Error analysis of `model_val.pt` (Dec 8, `analyze_errors.py`)
+### Error analysis of `model_val.pt` (Dec 8, `analyze_errors.py` + `analyze_data.py`)
 - Mean 15.7 m, median 11.7 m, p90 32.4 m, max 143.8 m. Without the worst 10% of photos: 11.8 m; the worst 10% cause 33% of the total error.
-- By source zip: `images` 11.9 m (107 photos), `images_rachel` 16.9 m (123), `images_hanna` 28.8 m (21).
-- The worst photos come in runs of consecutive shots from the same capture spot (e.g. `images_hanna/12_4/IMG_7820–7823`: 63–144 m; `images_rachel` `IMG_2811/2812`, `2915/2916`, `2982/2983`), so failures are tied to particular spots (look-alike places, sparse coverage, or a bad GPS label for the whole burst) rather than random photos.
+- Training error vs held-out error: 3.4 m on training photos (all-photos model) vs 15.7 m on unseen spots vs ~35 m on the leaderboard → limited by generalization, not capacity.
+- By source folder: Hanna's main sessions (`images`) 11.9 m (107 photos), Hanna's `12_4` folder (`images_hanna`) 28.8 m (21; ≈16 m without one spot), Rachel (`images_rachel`) 16.9 m (123). Hanna overall ≈ 14.7 m.
+- Failures cluster by spot: consecutive shots of one spot fail together. Worst spot: 34th St sidewalk at the block's west edge (`images_hanna/12_4/IMG_7818–7825`, ≈ 30 m north of Spruce). All 8 GPS labels agree within ~1 m (not label noise). Views looking along/across the street (bike lane, bollards, identical trees, streetlights, at night) are off by 46–144 m and all predicted further north on the same sidewalk; views of the adjacent building's covered walkway are within 16–20 m. The spot-grouped split held out this spot and its neighbor, so the nearest training photos may be far away; check with `analyze_data.py` (error vs distance to the nearest training photo).
 
 ---
 
